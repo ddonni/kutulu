@@ -2,6 +2,7 @@
 
 이 파일은 학생이 작성한 프로젝트 README입니다. 앱 폴더의 제공 문서 `on-client/README.md`는 고치지 않았습니다.
 자세한 실행 절차·구성도·장애 안내·지원 범위는 [on-client/docs/STUDENT_RUNBOOK.md](on-client/docs/STUDENT_RUNBOOK.md)에 있습니다.
+시연 순서, 만든 기능, 한계와 확인 근거는 [on-client/docs/STUDENT_DEMO.md](on-client/docs/STUDENT_DEMO.md)에 있습니다.
 
 ## 처음 실행하기
 
