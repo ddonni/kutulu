@@ -768,7 +768,7 @@ function renderVulnerabilitiesView(input = {}) {
 }
 
 // ---------- 마무리: 관제 대시보드 (renderStatus 맨 위) ----------
-// 상태 카드 네 개 → 추이 → 기록·점검할 항목 순서입니다. 기존 16단계 상태 화면은 그 아래에 그대로 둡니다.
+// 핵심 기능 3가지(상태 카드 네 개 → 추이 → 점검할 항목과 기록)를 먼저 보이고, 구간 요약과 설정 상세는 접어 둡니다. 기존 16단계 상태 화면은 그 아래에 그대로 둡니다.
 // [실측] 은 api.get('/api/pc/status') 로 이 PC 에서 잰 값, [예시] 는 demo 실행의 설명용 값입니다. 둘을 합치지 않습니다.
 // 기본은 버튼을 누를 때 한 번만 잽니다. 10초 자동 측정은 사용자가 켤 때만 돌고, 실패하면 스스로 다시 시도하지 않고 꺼집니다.
 // 추이는 이 화면을 열어 둔 동안의 값만 메모리에 둡니다. 저장하지 않으므로 새로고침하면 지워집니다.
@@ -799,6 +799,16 @@ const PC_REASON_TEXT = {
   invalid_sample: '측정값이 올바르지 않음',
   invalid_response: '응답 값이나 단위를 확인할 수 없음',
 };
+// 읽지 못한 이유마다 사용자가 할 일을 하나씩 안내합니다. 예시 값이나 이전 값으로 채우지 않습니다.
+const RETRY_STEP = '「다시 조회」를 누르세요. 계속 실패하면 제공 「내 PC 상태」 카드에서도 같은지 확인하세요.';
+const PC_NEXT_STEP = {
+  [PC_REASON_TEXT.permission_denied]: '관리자 권한으로 바꾸지 말고 확인 불가로 두세요. 꼭 필요하면 담당자에게 문의하세요.',
+  [PC_REASON_TEXT.unsupported]: '이 PC에서는 볼 수 없는 항목입니다. 나머지 항목만 확인하세요.',
+  [PC_REASON_TEXT.timeout]: '잠시 기다린 뒤 「다시 조회」를 누르세요.',
+  '앱 서버 응답 없음': '앱을 켠 터미널 창을 확인하세요. 꺼져 있으면 앱을 다시 켠 뒤 「다시 조회」를 누르세요.',
+  '이 앱 판에서 지원하지 않음': '제공 「내 PC 상태」 카드에서 값을 확인하세요.',
+};
+const PC_NAMES = { cpu: 'CPU', memory: '메모리', disk: '디스크', network: '네트워크 구성', firewall: '방화벽', events: 'Windows 기록' };
 const PC_KEYS = ['cpu', 'memory', 'disk', 'network', 'firewall', 'events'];
 
 // 측정 구간 요약. 실제로 읽은 값만 셈에 넣고, 읽지 못한 측정을 0 이나 앞뒤 값으로 채우지 않습니다.
@@ -886,9 +896,6 @@ function checkItems(reading, samples) {
   if (reading.disk && reading.disk.percent < CHECK_RULES.diskFreePercent) items.push(`디스크 여유가 ${CHECK_RULES.diskFreePercent}% 미만입니다. 지우기 전에 파일을 확인하고 백업하세요.`);
   if (reading.firewall && reading.firewall.off.length) items.push(`꺼진 방화벽 프로필이 있습니다(${reading.firewall.off.join(', ')}). 의도한 설정인지 Windows 보안에서 확인하세요.`);
   if (reading.events && reading.events.error > 0) items.push(`최근 24시간 Windows 오류가 ${reading.events.error}건 있습니다. 이벤트 뷰어의 System·Application에서 내용을 확인하세요.`);
-  const names = { cpu: 'CPU', memory: '메모리', disk: '디스크', network: '네트워크 구성', firewall: '방화벽', events: 'Windows 기록' };
-  const missing = Object.keys(names).filter(key => !reading[key]);
-  if (missing.length) items.push(`확인하지 못한 항목: ${missing.map(key => `${names[key]}(${reading.reasons[key]})`).join(', ')}. 정상으로 판단하지 마세요.`);
   return items;
 }
 
@@ -901,7 +908,7 @@ function svgNode(tag, attributes = {}, text) {
 
 // CPU·메모리는 단위(%)가 같아 한 축에 그립니다. 실패한 측정에서는 선을 끊고 값을 이어 만들지 않습니다.
 function trendChart(samples, readout) {
-  const W = 800, H = 220, left = 44, right = 96, top = 12, bottom = 28;
+  const W = 800, H = 130, left = 44, right = 96, top = 12, bottom = 28;
   const first = samples[0].at, span = Math.max(samples.at(-1).at - first, 1);
   const x = at => left + (at - first) / span * (W - left - right);
   const y = value => top + (100 - value) / 100 * (H - top - bottom);
@@ -932,7 +939,7 @@ function trendChart(samples, readout) {
   // 두 선의 끝이 가까우면 이름이 겹치지 않게 벌립니다.
   ends.sort((a, b) => a.at - b.at);
   if (ends.length === 2 && ends[1].at - ends[0].at < 16) {
-    const middle = Math.min(Math.max((ends[0].at + ends[1].at) / 2, top + 12), H - bottom - 8);
+    const middle = Math.min(Math.max((ends[0].at + ends[1].at) / 2, top + 12), H - bottom - 4);
     ends[0].at = middle - 8; ends[1].at = middle + 8;
   }
   for (const end of ends) svg.append(svgNode('text', { x: W - right + 10, y: end.at, 'font-size': 13, fill: '#1c2430' }, end.label));
@@ -961,6 +968,14 @@ function trendChart(samples, readout) {
   return svg;
 }
 
+// 앱이 학생 칸을 통째로 바꿀 때, 옮긴 부분 안에 있던 초점만 되돌립니다. 사용자가 다른 곳으로 옮긴 초점은 가져오지 않습니다.
+function moveKeepingFocus(node, parent) {
+  const active = document.activeElement;
+  const keep = active && node.contains(active) ? active : null;
+  parent.append(node);
+  if (keep) queueMicrotask(() => { if (keep.isConnected && (!document.activeElement || document.activeElement === document.body)) keep.focus({ preventScroll: true }); });
+}
+
 function createDashboard(api) {
   let reading = null;        // 마지막 측정이 성공했을 때만 값이 있습니다.
   let failure = null;        // { text, at } 마지막 측정이 실패한 이유와 시도한 시각
@@ -977,14 +992,16 @@ function createDashboard(api) {
   root.setAttribute('aria-labelledby', 'student-dashboard-title');
   const title = make('h3', { text: '관제 대시보드' });
   title.id = 'student-dashboard-title';
+  title.tabIndex = -1;       // 「관제 대시보드로 이동」이 초점을 옮길 자리
   const measureButton = make('button', { className: 'btn', text: '내 PC 값 측정' });
   measureButton.type = 'button';
   const auto = make('input');
   auto.type = 'checkbox';
   const autoLabel = make('label', {}, [auto, ' 10초마다 자동 측정(이 탭이 보이는 동안)']);
-  const status = make('p', { className: 'muted' });
+  const status = make('span', { className: 'muted' });
   status.setAttribute('role', 'status');
   const measuredNote = make('p', { className: 'muted' });
+  const failedBox = make('div');
 
   const cards = STATUS_CARDS.map(card => {
     const value = make('h3');
@@ -998,6 +1015,7 @@ function createDashboard(api) {
     make('div', { className: 'grid-2' }, cards.slice(2).map(c => c.node)),
   ]);
 
+  const trendLegend = make('span', { className: 'muted' });
   const trend = make('div');
   const readout = make('p', { className: 'muted' });
   const trendRows = make('tbody');
@@ -1007,6 +1025,7 @@ function createDashboard(api) {
   const summaryNote = make('p', { className: 'muted' });
   const clearButton = make('button', { className: 'btn', text: '모은 값 지우고 새로 시작' });
   clearButton.type = 'button';
+  const windowsRecords = make('div');
   const pcSettings = make('div');
   const sdpBox = make('div');
   let sdpKey = null;
@@ -1015,23 +1034,43 @@ function createDashboard(api) {
   const securityRecords = make('div');
   const measuredTag = () => make('span', { className: 'tag tag-student', text: '[실측]' });
 
+  const fold = (text, ...children) => make('details', { className: 'event' }, [make('summary', {}, [text, measuredTag()]), ...children]);
+
   root.append(
     title,
-    make('p', { className: 'muted', text: '[실측]은 이 PC에서 잰 값입니다. [예시]는 demo 실행의 설명용 값이며 실제 조회 결과가 아닙니다.' }),
-    make('div', { className: 'row' }, [measureButton, autoLabel]), status, measuredNote, cardGrid,
+    make('div', { className: 'row' }, [measureButton, autoLabel, status]), measuredNote, failedBox, cardGrid,
     make('div', { className: 'records' }, [
-      make('article', { className: 'event' }, [make('h3', {}, ['CPU·메모리 사용률 추이', measuredTag()]), trend, readout, trendTable]),
-      make('article', { className: 'event' }, [make('h3', {}, ['측정 구간 요약', measuredTag()]), summaryBox, summaryNote, clearButton]),
+      make('article', { className: 'event' }, [make('h3', {}, ['CPU·메모리 사용률 추이', measuredTag(), trendLegend]), trend, readout, trendTable]),
       make('div', { className: 'grid-2' }, [
-        make('article', { className: 'event' }, [make('h3', {}, ['이 PC의 네트워크·보안 설정', measuredTag()]), pcSettings]),
-        make('article', { className: 'event' }, [make('h3', { text: 'SDP 서버 연결' }), sdpBox]),
+        make('article', { className: 'event' }, [make('h3', {}, ['점검할 항목과 Windows 기록', measuredTag()]), windowsRecords, checks]),
+        make('article', { className: 'event' }, [make('h3', { text: 'SDP 서버 연결과 보안 기록' }), sdpBox, securityRecords]),
       ]),
-      make('div', { className: 'grid-2' }, [
-        make('article', { className: 'event' }, [make('h3', { text: '점검할 항목' }), checks]),
-        make('article', { className: 'event' }, [make('h3', { text: '최근 보안 기록' }), securityRecords]),
-      ]),
+      fold('측정 구간 요약(최저·평균·최고)', summaryBox, summaryNote, clearButton),
+      fold('네트워크·방화벽·Windows 기록 상세', pcSettings),
     ]),
   );
+
+  function drawButton() {
+    measureButton.textContent = measuring ? '조회 중…' : reading || failure ? '다시 조회' : '내 PC 값 측정';
+    if (measuring) measureButton.setAttribute('aria-disabled', 'true'); else measureButton.removeAttribute('aria-disabled');
+    cardGrid.setAttribute('aria-busy', String(measuring));
+  }
+
+  // 조회하지 못한 항목을 이유별로 묶고 다음에 할 일을 붙입니다.
+  function drawFailed() {
+    const groups = new Map();
+    if (!measuring && (reading || failure)) {
+      for (const key of PC_KEYS) {
+        if (reading && reading[key]) continue;
+        const reason = failure ? failure.text : reading.reasons[key];
+        groups.set(reason, [...(groups.get(reason) || []), PC_NAMES[key]]);
+      }
+    }
+    failedBox.replaceChildren(...(groups.size ? [make('div', { className: 'state state-error', state: 'failed-items' }, [
+      make('strong', { text: '조회하지 못한 항목' }),
+      make('ul', {}, [...groups].map(([reason, names]) => make('li', { text: `${names.join(', ')} · 이유: ${reason} · 다음에 할 일: ${PC_NEXT_STEP[reason] || RETRY_STEP}` }))),
+      '예시 값이나 이전 값으로 채우지 않았습니다. 정상으로 판단하지 마세요.'])] : []));
+  }
 
   function drawPcSettings() {
     if (!reading && !failure) { pcSettings.replaceChildren(make('p', { className: 'state state-empty', text: '아직 측정하지 않았습니다. 「내 PC 값 측정」을 누르세요.' })); return; }
@@ -1049,30 +1088,38 @@ function createDashboard(api) {
   function drawSdp(input) {
     const info = sdpState(input && typeof input === 'object' ? input : {});
     if (info.key !== sdpKey) { sdpKey = info.key; sdpAt = info.key === 'loading' ? null : Date.now(); }
-    sdpBox.replaceChildren(make('p', { className: info.cls, text: info.label, state: info.key }), make('p', { text: info.note }),
-      make('p', { className: 'muted', text: `${sdpAt ? `이 상태를 확인한 시각 ${clockText(sdpAt)} · ` : ''}내 PC 값을 읽은 것은 SDP 연결이 아닙니다. 두 결과를 따로 봅니다.` }));
+    sdpBox.replaceChildren(make('p', { className: info.cls, state: info.key }, [make('strong', { text: info.label }), ` · ${info.note}`]),
+      make('p', { className: 'muted', text: `${sdpAt ? `확인한 시각 ${clockText(sdpAt)} · ` : ''}내 PC 값을 읽은 것은 SDP 연결이 아닙니다.` }));
   }
 
   function drawMeasured() {
     for (const card of cards) {
       const v = reading && reading[card.spec.key];
       card.node.dataset.state = v ? (stale ? 'stale' : 'measured') : 'unavailable';
-      card.value.textContent = v ? card.spec.value(v) : (reading || failure ? '확인 불가' : '측정 전');
-      card.badge.textContent = v ? (stale ? '[실측] 오래됨' : '[실측]') : '값 없음';
-      card.badge.className = v && !stale ? 'tag tag-student' : 'tag';
+      card.value.textContent = v ? card.spec.value(v) : measuring ? '조회 중' : reading || failure ? '확인 불가' : '측정 전';
+      card.badge.textContent = v ? (measuring ? '[실측] 조회 중 · 이전 값' : stale ? '[실측] 오래됨' : '[실측]') : measuring ? '기다리는 중' : '값 없음';
+      card.badge.className = v && !stale && !measuring ? 'tag tag-student' : 'tag';
       card.note.textContent = v ? `${card.spec.note(v)} · 잰 시각 ${clockText(reading.at)}`
-        : failure ? `이유: ${failure.text} · 시도한 시각 ${clockText(failure.at)}`
-          : reading ? `이유: ${reading.reasons[card.spec.key]} · 시도한 시각 ${clockText(reading.at)}` : '「내 PC 값 측정」을 누르세요.';
+        : measuring ? '보통 몇 초 걸립니다.'
+          : failure ? `이유: ${failure.text} · 시도한 시각 ${clockText(failure.at)}`
+            : reading ? `이유: ${reading.reasons[card.spec.key]} · 시도한 시각 ${clockText(reading.at)}` : '「내 PC 값 측정」을 누르세요.';
     }
     const count = reading ? PC_KEYS.filter(key => reading[key]).length : 0;
+    const tags = '[실측]은 이 PC에서 잰 값, [예시]는 demo의 설명용 값입니다.';
     measuredNote.textContent = reading
-      ? `측정 시각 ${new Date(reading.at).toLocaleString('ko-KR')} · 실측 ${count}/${PC_KEYS.length} · 확인 불가 ${PC_KEYS.length - count}개${stale ? ' · 1분이 지난 값입니다. 현재 상태를 보려면 다시 측정하세요.' : ''}`
-      : '';
+      ? `측정 시각 ${new Date(reading.at).toLocaleString('ko-KR')} · 실측 ${count}/${PC_KEYS.length} · 확인 불가 ${PC_KEYS.length - count}개${stale ? ' · 1분이 지난 값입니다. 「다시 조회」를 누르세요.' : ''} · ${tags}`
+      : tags;
 
+    drawButton();
+    drawFailed();
+    const e = reading && reading.events;
+    windowsRecords.replaceChildren(...(reading || failure ? [make('p', {}, [
+      e ? `최근 24시간 경고 ${e.warning}건 · 오류 ${e.error}건${e.truncated ? ' (최대 5,000건까지 센 일부 집계)' : ''} · 잰 시각 ${clockText(reading.at)}` : 'Windows 기록 확인 불가',
+      make('br'), make('span', { className: 'muted', text: '이 건수는 침해나 공격 탐지 결과가 아닙니다.' })])] : []));
     drawPcSettings();
     checks.replaceChildren();
     if (!reading) {
-      checks.append(make('p', { className: 'state state-empty', text: failure ? `점검할 수 없습니다 · 이유: ${failure.text}` : '아직 측정하지 않았습니다.' }));
+      checks.append(make('p', { className: 'state state-empty', text: measuring ? '조회 중' : failure ? '점검할 수 없습니다. 위의 「조회하지 못한 항목」을 먼저 확인하세요.' : '아직 측정하지 않았습니다.' }));
       return;
     }
     const items = checkItems(reading, samples);
@@ -1086,20 +1133,21 @@ function createDashboard(api) {
     trendRows.replaceChildren(...samples.slice().reverse().map(s => make('tr', {}, [make('td', { text: clockText(s.at) }),
       ...TREND_SERIES.map(t => make('td', { text: s[t.key] === null ? '확인 불가' : percentText(s[t.key]) }))])));
     if (usable < 2) {
+      trendLegend.replaceChildren();
       trend.replaceChildren(make('p', { className: 'state state-empty', text: `추이를 그리려면 두 번 이상 측정해야 합니다(지금 ${usable}번).` }));
       readout.textContent = '이 화면을 열어 둔 동안의 값만 모읍니다. 새로고침하면 지워집니다.';
       return;
     }
     const hadFocus = trend.contains(document.activeElement);
-    const legend = make('p', { className: 'muted' });
+    trendLegend.replaceChildren();
     for (const t of TREND_SERIES) {
       const mark = svgNode('svg', { width: 22, height: 10, 'aria-hidden': 'true' });
       mark.append(svgNode('line', { x1: 0, x2: 18, y1: 5, y2: 5, stroke: t.color, 'stroke-width': 2 }));
-      legend.append(mark, `${t.label}  `);
+      trendLegend.append(mark, `${t.label}  `);
     }
-    readout.textContent = `최근 ${samples.length}번 측정(최대 ${TREND_LIMIT}번). 그래프에 마우스를 올리면 그 시각의 값이 나옵니다. 새로고침하면 지워집니다.`;
+    readout.textContent = `최근 ${samples.length}번 측정(최대 ${TREND_LIMIT}번). 그래프에 마우스를 올리거나 초점을 두고 ←·→를 누르면 그 시각의 값이 나옵니다. 새로고침하면 지워집니다.`;
     const chart = trendChart(samples, readout);
-    trend.replaceChildren(legend, chart);
+    trend.replaceChildren(chart);
     if (hadFocus) chart.focus({ preventScroll: true });
   }
 
@@ -1132,7 +1180,8 @@ function createDashboard(api) {
     const say = (kind, text) => securityRecords.append(make('p', { className: `state state-${kind}`, text }));
     if (input.status === 'loading') return say('loading', '보안 기록 불러오는 중');
     const noSdp = input.mode === 'disconnected' && input.error && input.error.code === 'ENGINE_NOT_CONNECTED';
-    if (input.status === 'error') return say(noSdp ? 'empty' : 'error', `${noSdp ? 'SDP 미연결' : '보안 기록을 불러오지 못했습니다'}: ${textOf(input.error && input.error.message, '서버 메시지 없음')} 기록 0건이라는 뜻이 아닙니다.`);
+    if (noSdp) return say('empty', '보안 기록을 받을 수 없습니다. 기록 0건이라는 뜻이 아닙니다.');
+    if (input.status === 'error') return say('error', `보안 기록을 불러오지 못했습니다: ${textOf(input.error && input.error.message, '서버 메시지 없음')} 기록 0건이라는 뜻이 아닙니다. 다음에 할 일: 위쪽 「다시 불러오기」를 누르세요.`);
     if (input.status !== 'ok' || !Array.isArray(input.data)) return say('empty', '보안 기록 확인 불가');
     const source = input.mode === 'demo' ? ['tag tag-demo', '[예시]'] : input.mode === 'connected' ? ['tag', '서버 조회'] : ['tag', '출처 확인 불가'];
     const list = input.data.slice().sort((a, b) => timeOf(b && b.at) - timeOf(a && a.at));
@@ -1151,9 +1200,9 @@ function createDashboard(api) {
     measuring = true;
     clearTimeout(autoTimer);
     clearTimeout(staleTimer);
-    measureButton.setAttribute('aria-disabled', 'true');
-    // 자동 측정은 10초마다 읽어 주지 않도록, 직접 누른 측정만 진행 상태를 알립니다.
-    if (!auto.checked) status.textContent = '이 PC에서 재는 중입니다.';
+    // 자동 측정은 10초마다 읽어 주지 않도록, 직접 누른 조회만 진행 상태를 알립니다.
+    if (!auto.checked) status.textContent = '조회 중입니다. 보통 몇 초 걸립니다.';
+    drawMeasured();
     let result;
     try {
       result = api && typeof api.get === 'function' ? await api.get(PC_PATH) : { ok: false, error: { code: 'NOT_ALLOWED' } };
@@ -1167,20 +1216,17 @@ function createDashboard(api) {
     if (reading) {
       samples = [...samples, { at: reading.at, reasons: reading.reasons, cpu: reading.cpu ? reading.cpu.percent : null, memory: reading.memory ? reading.memory.percent : null,
         memoryUsed: reading.memory ? reading.memory.used : null, diskFree: reading.disk ? reading.disk.free : null }].slice(-TREND_LIMIT);
-      status.textContent = auto.checked ? '10초마다 자동으로 재고 있습니다.' : '측정했습니다.';
+      status.textContent = auto.checked ? '10초마다 자동으로 재고 있습니다.' : '조회를 마쳤습니다.';
       staleTimer = setTimeout(() => { stale = true; drawMeasured(); }, PC_MAX_AGE_MS);
     } else {
       const code = result && result.ok === true ? 'CONTRACT_MISMATCH' : safeCode(result && result.error && result.error.code);
       const wasAuto = auto.checked;
       auto.checked = false;
-      const reason = code === 'NOT_ALLOWED' ? '이 앱 판에서는 학생 화면의 PC 측정을 지원하지 않습니다.'
-        : TIMEOUT_CODES.has(code) ? '시간이 초과됐습니다.' : code === 'CONTRACT_MISMATCH' ? '응답 형식이나 측정 시각을 확인할 수 없습니다.' : '앱 서버가 켜져 있는지 확인하세요.';
       failure = { at: now, text: TIMEOUT_CODES.has(code) ? '시간 초과' : code === 'NOT_ALLOWED' ? '이 앱 판에서 지원하지 않음' : code === 'CONTRACT_MISMATCH' ? '응답 형식이나 측정 시각을 확인할 수 없음' : '앱 서버 응답 없음' };
       samples = [...samples, { at: now, reasons: Object.fromEntries(PC_KEYS.map(key => [key, failure.text])), cpu: null, memory: null, memoryUsed: null, diskFree: null }].slice(-TREND_LIMIT);
-      status.textContent = `측정하지 못했습니다(${code}): ${reason} ${wasAuto ? '자동 측정을 껐습니다. ' : ''}다시 재려면 버튼을 직접 누르세요.`;
+      status.textContent = `조회하지 못했습니다(${code}).${wasAuto ? ' 자동 측정을 껐습니다.' : ''} 아래에서 다음에 할 일을 확인하세요.`;
     }
     measuring = false;
-    measureButton.removeAttribute('aria-disabled');
     drawMeasured();
     drawTrend();
     drawSummary();
@@ -1209,22 +1255,27 @@ function createDashboard(api) {
   return {
     setEvents(input) { eventsInput = input; drawEvents(); },
     setConnection(input) { drawSdp(input); },
-    // 새 학생 칸으로 옮겨 달 때 이 안에 있던 초점만 되돌립니다. 사용자가 다른 곳으로 옮긴 초점은 가져오지 않습니다.
-    attachTo(parent) {
-      const active = document.activeElement;
-      const keep = active && root.contains(active) ? active : null;
-      parent.append(root);
-      if (keep) queueMicrotask(() => { if (keep.isConnected && (!document.activeElement || document.activeElement === document.body)) keep.focus({ preventScroll: true }); });
-    },
+    attachTo(parent) { moveKeepingFocus(root, parent); },
+    // 화면과 초점을 함께 옮겨, 이어서 Tab 을 누르면 조회 버튼으로 갑니다.
+    goTo() { title.scrollIntoView({ block: 'start' }); title.focus({ preventScroll: true }); },
   };
 }
 
 export function createStudentView({ api } = {}) {
   const renderStatusView = createStatusRenderer();
   const dashboard = createDashboard(api);
+  // 첫 화면의 학생 계정 칸에서 핵심 기능으로 바로 가는 버튼. 계정 표시는 그 아래에 그대로 둔다.
+  const jump = make('button', { className: 'btn', text: '관제 대시보드로 이동' });
+  jump.type = 'button';
+  jump.addEventListener('click', () => dashboard.goTo());
   return {
     // 앱은 다시 불러오기마다 이 칸을 통째로 교체한다. 매번 새 DOM 을 만들어 이전 값을 재사용하지 않는다.
-    renderIdentity(input) { return renderIdentityView(input); },
+    renderIdentity(input) {
+      const root = make('div');
+      moveKeepingFocus(jump, root);
+      root.append(renderIdentityView(input));
+      return root;
+    },
     // 요청할 때마다 새 DOM 을 만들어, 앞서 고른 앱의 판정이 남지 않게 한다.
     renderDecision(input) { return renderDecisionView(input); },
     // 새 자료가 올 때마다 새 DOM 을 만들어 이전 목록·필터·상세 선택을 모두 지운다.
